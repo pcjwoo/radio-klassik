@@ -1,0 +1,356 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { HealthEntry, HealthView } from "../../lib/streamHealth";
+import type { Station } from "../../lib/types";
+import { healthView, useStore } from "../../store/useStore";
+import type {
+  GoogleLatLngLiteral,
+  GoogleMapInstance,
+  GoogleMapOptions,
+  GoogleMapsApi,
+} from "./googleMapsTypes";
+import {
+  LINE_MAP_STYLE,
+  MAP_BACKGROUND,
+  getGoogleMapsScriptUrl,
+  googleMapsConfig,
+  minZoomToAvoidHorizontalWorldRepeat,
+} from "./googleMapStyle";
+import {
+  createStationMapMarker,
+  type StationMapMarkerHandle,
+} from "./stationMapMarker";
+
+interface GoogleMapBackgroundProps {
+  stations: Station[];
+  currentId: string | null;
+  playbackStatus: string;
+  health: Record<string, HealthEntry>;
+  onSelectStation: (stationId: string) => void;
+}
+
+declare global {
+  interface Window {
+    __radioKlassikGoogleMapsPromise?: Promise<GoogleMapsApi>;
+    google?: GoogleMapsApi;
+    initRadioKlassikMaps?: () => void;
+  }
+}
+
+const GOOGLE_MAPS_SCRIPT_ID = "radio-klassik-google-maps-script";
+
+/** Close enough to see which city a selected station is in. */
+const SELECTED_ZOOM = 6;
+
+const Z_MARKER_ACTIVE = 2_000_000;
+const Z_MARKER_HOVER = 500_000;
+/** Stations that play sit on top of the ones nobody has checked, and those on top of the dead ones. */
+const Z_MARKER_BY_HEALTH: Record<HealthView, number> = { ok: 30, unknown: 20, down: 10 };
+
+type LoadState = "loading" | "ready" | "missing-key" | "error";
+
+export function GoogleMapBackground({
+  stations,
+  currentId,
+  playbackStatus,
+  health,
+  onSelectStation,
+}: GoogleMapBackgroundProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<GoogleMapInstance | null>(null);
+  const markersRef = useRef<Map<string, StationMapMarkerHandle>>(new Map());
+  const [loadState, setLoadState] = useState<LoadState>(() =>
+    googleMapsConfig.apiKey ? "loading" : "missing-key",
+  );
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const mapLiveStationId = useStore((s) => s.mapLiveLabel.stationId);
+  const mapLiveLine = useStore((s) => s.mapLiveLabel.line);
+  const mapLiveComposer = useStore((s) => s.mapLiveLabel.composerLine);
+  const mapLiveTitle = useStore((s) => s.mapLiveLabel.titleLine);
+
+  const markerStations = useMemo(
+    () => stations.filter(hasUsableCoordinates),
+    [stations],
+  );
+
+  useEffect(() => {
+    if (!googleMapsConfig.apiKey) return;
+
+    let cancelled = false;
+    loadGoogleMapsApi()
+      .then(() => {
+        if (!cancelled) setLoadState("ready");
+      })
+      .catch(() => {
+        if (!cancelled) setLoadState("error");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (loadState !== "ready" || mapRef.current || !containerRef.current) {
+      return;
+    }
+
+    const google = window.google;
+    if (!google?.maps) return;
+
+    const el = containerRef.current;
+    const map = new google.maps.Map(el, getGoogleMapOptions());
+    mapRef.current = map;
+
+    function syncViewportMinZoom() {
+      const width = el.getBoundingClientRect().width;
+      const computed = minZoomToAvoidHorizontalWorldRepeat(width);
+      const minZ = Math.max(googleMapsConfig.minZoomFloor, computed);
+      map.setOptions({
+        minZoom: minZ,
+        maxZoom: googleMapsConfig.maxZoom,
+      });
+      const current = map.getZoom();
+      if (current !== undefined && current < minZ) {
+        map.setZoom(minZ);
+      }
+    }
+
+    syncViewportMinZoom();
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            syncViewportMinZoom();
+          })
+        : null;
+    resizeObserver?.observe(el);
+
+    return () => {
+      resizeObserver?.disconnect();
+      /* eslint-disable react-hooks/exhaustive-deps -- read latest marker handles at map teardown */
+      const markersSnapshot = markersRef.current;
+      /* eslint-enable react-hooks/exhaustive-deps */
+      for (const handle of markersSnapshot.values()) {
+        handle.destroy();
+      }
+      markersSnapshot.clear();
+      if (mapRef.current) {
+        google.maps.event.clearInstanceListeners(mapRef.current);
+      }
+      mapRef.current = null;
+      el.replaceChildren();
+    };
+  }, [loadState]);
+
+  useEffect(() => {
+    const google = window.google;
+    const map = mapRef.current;
+    if (!google?.maps || !map) return;
+
+    const activeIds = new Set(markerStations.map((station) => station.id));
+
+    for (const [stationId, handle] of markersRef.current) {
+      if (!activeIds.has(stationId)) {
+        handle.destroy();
+        markersRef.current.delete(stationId);
+      }
+    }
+
+    for (const station of markerStations) {
+      const position: GoogleLatLngLiteral = { lat: station.lat, lng: station.lng };
+      const handle = markersRef.current.get(station.id);
+      const isActive = station.id === currentId;
+      const isHovered = station.id === hoveredId;
+      const richComposer = mapLiveComposer?.trim();
+      const richTitle = mapLiveTitle?.trim();
+      const useRichLive =
+        isActive &&
+        mapLiveStationId === station.id &&
+        Boolean(richComposer && richTitle);
+      const useSingleLive =
+        isActive &&
+        mapLiveStationId === station.id &&
+        mapLiveLine.trim().length > 0 &&
+        !useRichLive;
+      const displayText = useRichLive
+        ? richComposer!.trim()
+        : useSingleLive
+          ? mapLiveLine.trim()
+          : station.name;
+      const stationHealth = healthView(health, station.id);
+      const visual = {
+        displayText,
+        secondLine: useRichLive && richTitle ? richTitle.trim() : null,
+        active: isActive,
+        playing: playbackStatus === "playing",
+        health: stationHealth,
+        zIndex: isActive
+          ? Z_MARKER_ACTIVE
+          : isHovered
+            ? Z_MARKER_HOVER
+            : Z_MARKER_BY_HEALTH[stationHealth],
+      };
+
+      if (handle) {
+        handle.setPosition(position);
+        handle.setVisual(visual);
+        continue;
+      }
+
+      const next = createStationMapMarker(google, map, position, visual, {
+        onClick: () => onSelectStation(station.id),
+        onMouseEnter: () => setHoveredId(station.id),
+        onMouseLeave: () => setHoveredId(null),
+      });
+      markersRef.current.set(station.id, next);
+    }
+  }, [
+    currentId,
+    health,
+    hoveredId,
+    playbackStatus,
+    mapLiveComposer,
+    mapLiveLine,
+    mapLiveStationId,
+    mapLiveTitle,
+    markerStations,
+    onSelectStation,
+  ]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !currentId) return;
+
+    const currentStation = markerStations.find(
+      (station) => station.id === currentId,
+    );
+    if (!currentStation) return;
+
+    map.panTo({ lat: currentStation.lat, lng: currentStation.lng });
+    if ((map.getZoom() ?? googleMapsConfig.defaultZoom) < SELECTED_ZOOM) {
+      map.setZoom(SELECTED_ZOOM);
+    }
+  }, [currentId, markerStations]);
+
+  return (
+    <>
+      {loadState !== "ready" && <QuietMapFallback loadState={loadState} />}
+      {/* Pointer only: every station is also a button in the Stations list. */}
+      <div ref={containerRef} className="map-canvas" aria-hidden="true" />
+    </>
+  );
+}
+
+function loadGoogleMapsApi(): Promise<GoogleMapsApi> {
+  if (window.google?.maps) return Promise.resolve(window.google);
+  const apiKey = googleMapsConfig.apiKey;
+  if (!apiKey) {
+    return Promise.reject(new Error("Google Maps API key is not configured."));
+  }
+  if (window.__radioKlassikGoogleMapsPromise) {
+    return window.__radioKlassikGoogleMapsPromise;
+  }
+
+  window.__radioKlassikGoogleMapsPromise = new Promise((resolve, reject) => {
+    let pollId: number | undefined;
+
+    const cleanup = () => {
+      window.clearTimeout(timeoutId);
+      if (pollId !== undefined) window.clearInterval(pollId);
+    };
+
+    const fail = (error: Error) => {
+      cleanup();
+      document.getElementById(GOOGLE_MAPS_SCRIPT_ID)?.remove();
+      window.__radioKlassikGoogleMapsPromise = undefined;
+      reject(error);
+    };
+
+    const succeed = (google: GoogleMapsApi) => {
+      cleanup();
+      resolve(google);
+    };
+
+    const timeoutId = window.setTimeout(() => {
+      fail(new Error("Google Maps timed out while loading."));
+    }, 10000);
+
+    window.initRadioKlassikMaps = () => {
+      if (window.google?.maps) {
+        succeed(window.google);
+      } else {
+        fail(new Error("Google Maps loaded without the expected API."));
+      }
+    };
+
+    const existingScript = document.getElementById(GOOGLE_MAPS_SCRIPT_ID);
+
+    if (existingScript) {
+      if (window.google?.maps) {
+        succeed(window.google);
+        return;
+      }
+      pollId = window.setInterval(() => {
+        if (window.google?.maps) {
+          succeed(window.google);
+        }
+      }, 50);
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.id = GOOGLE_MAPS_SCRIPT_ID;
+    script.src = getGoogleMapsScriptUrl(apiKey);
+    script.async = true;
+    script.defer = true;
+    script.onerror = () => {
+      script.remove();
+      fail(new Error("Google Maps failed to load."));
+    };
+    document.head.appendChild(script);
+  });
+
+  return window.__radioKlassikGoogleMapsPromise;
+}
+
+function getGoogleMapOptions(): GoogleMapOptions {
+  return {
+    backgroundColor: MAP_BACKGROUND,
+    center: googleMapsConfig.defaultCenter,
+    clickableIcons: false,
+    /** Hides Google’s default control stack (zoom, Street View, fullscreen, scale, etc.). */
+    disableDefaultUI: true,
+    gestureHandling: "auto",
+    isFractionalZoomEnabled: true,
+    /** Off so ← / → control stations (Player) instead of panning the map. */
+    keyboardShortcuts: false,
+    mapTypeControl: false,
+    /** A flat line drawing of the road map (googleMapStyle.ts). */
+    mapTypeId: "roadmap",
+    renderingType: "RASTER",
+    styles: LINE_MAP_STYLE,
+    maxZoom: googleMapsConfig.maxZoom,
+    minZoom: googleMapsConfig.minZoomFloor,
+    scrollwheel: true,
+    zoom: googleMapsConfig.defaultZoom,
+  };
+}
+
+function hasUsableCoordinates(station: Station): boolean {
+  return (
+    Number.isFinite(station.lat) &&
+    Number.isFinite(station.lng) &&
+    Math.abs(station.lat) <= 90 &&
+    Math.abs(station.lng) <= 180
+  );
+}
+
+function QuietMapFallback({ loadState }: { loadState: LoadState }) {
+  const hint =
+    loadState === "missing-key"
+      ? "The map needs a Google Maps key. Add VITE_GOOGLE_MAPS_API_KEY to .env.local and restart the dev server. Stations still play from the Stations list."
+      : loadState === "error"
+        ? "Google Maps did not load. Check that the Maps JavaScript API is enabled, billing is linked, and this site is on the key’s referrer list. Stations still play from the Stations list."
+        : null;
+
+  return <div className="map-fallback">{hint && <p role="status">{hint}</p>}</div>;
+}
