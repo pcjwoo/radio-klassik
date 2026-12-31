@@ -1,8 +1,10 @@
 # Radio Klassik
 
-Classical radio on a map: pick a station from **Google Maps**, stream via [Radio Browser](https://www.radio-browser.info/). Built with **Vite**, **React 19** and **TypeScript**. The interface is one phone-wide column, also on a desktop screen.
+Classical radio on a map: pick a station, stream via [Radio Browser](https://www.radio-browser.info/). Built with **Vite**, **React 19** and **TypeScript**. The interface is one phone-wide column, also on a desktop screen.
 
-**Live:** [https://iwjong.github.io/radio-klassik](https://iwjong.github.io/radio-klassik)
+**Live:** [https://pcjwoo.github.io/radio-klassik](https://pcjwoo.github.io/radio-klassik)
+
+**Original:** this is a copy of [iwjong/radio-klassik](https://github.com/iwjong/radio-klassik) by [iwjong](https://github.com/iwjong), used under its MIT license. The one addition is a map that needs no Google Maps key (`src/components/map/lineMap.ts`).
 
 ## Features
 
@@ -23,13 +25,13 @@ npm install
 npm run dev
 ```
 
-Create **`.env.local`** in the repo root:
+No key or account is needed. The map is drawn in the browser from [Natural Earth](https://www.naturalearthdata.com/) data (public domain) that ships with the site, and [Leaflet](https://leafletjs.com/) moves it.
+
+To use Google Maps instead, create **`.env.local`** in the repo root:
 
 ```bash
 VITE_GOOGLE_MAPS_API_KEY=your-key-here
 ```
-
-Without a key, the map shows a short notice; the player and the Stations list still work.
 
 ## Scripts
 
@@ -40,11 +42,11 @@ Without a key, the map shows a short notice; the player and the Stations list st
 | `npm run preview` | Serve `dist/` locally |
 | `npm run lint` | ESLint |
 
-## Google Maps (short)
+## Google Maps (optional)
 
-Enable **Maps JavaScript API**, set billing, and restrict the key to your origins if needed. Loader and map options live in `src/components/map/GoogleMapBackground.tsx` and `src/components/map/googleMapStyle.ts`. Optional: `VITE_GOOGLE_MAPS_MAP_ID` for a future vector / Advanced Marker setup.
+It adds roads, provinces and closer zoom. Enable **Maps JavaScript API**, set billing, and restrict the key to your origins if needed. Loader and map options live in `src/components/map/GoogleMapBackground.tsx` and `src/components/map/googleMapStyle.ts`. Optional: `VITE_GOOGLE_MAPS_MAP_ID` for a future vector / Advanced Marker setup.
 
-GitHub Pages deploys run from [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml), which reads the key from the `VITE_GOOGLE_MAPS_API_KEY` repo secret.
+GitHub Pages deploys run from [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml), which reads the key from the `VITE_GOOGLE_MAPS_API_KEY` repo secret if there is one. In Settings → Pages, set Source to **GitHub Actions** once.
 
 ## Station catalogue
 
@@ -56,4 +58,4 @@ GitHub Pages deploys run from [`.github/workflows/deploy-pages.yml`](.github/wor
 
 ## License
 
-MIT. Radio Browser and each broadcaster’s streams remain under their respective terms.
+MIT, see [LICENSE](LICENSE). Original by [iwjong](https://github.com/iwjong). Radio Browser and each broadcaster’s streams remain under their respective terms.

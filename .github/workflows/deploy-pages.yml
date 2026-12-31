@@ -1,6 +1,6 @@
 # Deploy static site to GitHub Pages (project site: /<repo>/).
 # Repo → Settings → Pages → Build and deployment: Source = GitHub Actions.
-# Secrets → Repository secrets: VITE_GOOGLE_MAPS_API_KEY
+# Optional, for Google Maps in place of the free map: Secrets → Repository secrets: VITE_GOOGLE_MAPS_API_KEY
 
 name: Deploy GitHub Pages
 

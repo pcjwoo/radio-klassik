@@ -3,6 +3,7 @@ import logo from "../assets/logo.svg";
 import { getTopBarQuote } from "../lib/musicQuotes";
 import type { HealthView } from "../lib/streamHealth";
 import { healthView, useStore } from "../store/useStore";
+import { googleMapsConfig } from "./map/googleMapStyle";
 
 const SHORTCUTS: Array<[string, string]> = [
   ["Space", "Play or pause"],
@@ -15,7 +16,22 @@ const SHORTCUTS: Array<[string, string]> = [
 
 const CREDITS: Array<{ role: string; name: string; href: string; licence?: string }> = [
   { role: "Station data", name: "Radio Browser", href: "https://www.radio-browser.info/" },
-  { role: "Map", name: "Google Maps Platform", href: "https://mapsplatform.google.com/" },
+  ...(googleMapsConfig.apiKey
+    ? [{ role: "Map", name: "Google Maps Platform", href: "https://mapsplatform.google.com/" }]
+    : [
+        {
+          role: "Map",
+          name: "Natural Earth",
+          href: "https://www.naturalearthdata.com/",
+          licence: "Public domain",
+        },
+        {
+          role: "Map movement",
+          name: "Leaflet",
+          href: "https://leafletjs.com/",
+          licence: "BSD-2-Clause",
+        },
+      ]),
   {
     role: "HLS playback",
     name: "hls.js",
@@ -69,7 +85,11 @@ export function AboutPage() {
           <a href="https://www.threads.com/@iwjong" target="_blank" rel="noreferrer">
             iwjong
           </a>
-          . Bug reports: <a href="mailto:inwon@freninc.com">inwon@freninc.com</a>
+          . This is a copy of{" "}
+          <a href="https://iwjong.github.io/radio-klassik/" target="_blank" rel="noreferrer">
+            the original Radio Klassik
+          </a>
+          , with a map that needs no Google key.
         </p>
       </div>
 

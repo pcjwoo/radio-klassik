@@ -46,7 +46,7 @@ const Z_MARKER_HOVER = 500_000;
 /** Stations that play sit on top of the ones nobody has checked, and those on top of the dead ones. */
 const Z_MARKER_BY_HEALTH: Record<HealthView, number> = { ok: 30, unknown: 20, down: 10 };
 
-type LoadState = "loading" | "ready" | "missing-key" | "error";
+type LoadState = "loading" | "ready" | "error";
 
 export function GoogleMapBackground({
   stations,
@@ -56,11 +56,10 @@ export function GoogleMapBackground({
   onSelectStation,
 }: GoogleMapBackgroundProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const apiRef = useRef<GoogleMapsApi | null>(null);
   const mapRef = useRef<GoogleMapInstance | null>(null);
   const markersRef = useRef<Map<string, StationMapMarkerHandle>>(new Map());
-  const [loadState, setLoadState] = useState<LoadState>(() =>
-    googleMapsConfig.apiKey ? "loading" : "missing-key",
-  );
+  const [loadState, setLoadState] = useState<LoadState>("loading");
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const mapLiveStationId = useStore((s) => s.mapLiveLabel.stationId);
   const mapLiveLine = useStore((s) => s.mapLiveLabel.line);
@@ -73,12 +72,12 @@ export function GoogleMapBackground({
   );
 
   useEffect(() => {
-    if (!googleMapsConfig.apiKey) return;
-
     let cancelled = false;
-    loadGoogleMapsApi()
-      .then(() => {
-        if (!cancelled) setLoadState("ready");
+    loadMapsApi()
+      .then((api) => {
+        if (cancelled) return;
+        apiRef.current = api;
+        setLoadState("ready");
       })
       .catch(() => {
         if (!cancelled) setLoadState("error");
@@ -94,7 +93,7 @@ export function GoogleMapBackground({
       return;
     }
 
-    const google = window.google;
+    const google = apiRef.current;
     if (!google?.maps) return;
 
     const el = containerRef.current;
@@ -142,7 +141,7 @@ export function GoogleMapBackground({
   }, [loadState]);
 
   useEffect(() => {
-    const google = window.google;
+    const google = apiRef.current;
     const map = mapRef.current;
     if (!google?.maps || !map) return;
 
@@ -214,6 +213,8 @@ export function GoogleMapBackground({
     mapLiveTitle,
     markerStations,
     onSelectStation,
+    // The stations can arrive before the map does.
+    loadState,
   ]);
 
   useEffect(() => {
@@ -229,7 +230,7 @@ export function GoogleMapBackground({
     if ((map.getZoom() ?? googleMapsConfig.defaultZoom) < SELECTED_ZOOM) {
       map.setZoom(SELECTED_ZOOM);
     }
-  }, [currentId, markerStations]);
+  }, [currentId, markerStations, loadState]);
 
   return (
     <>
@@ -238,6 +239,19 @@ export function GoogleMapBackground({
       <div ref={containerRef} className="map-canvas" aria-hidden="true" />
     </>
   );
+}
+
+/** Google Maps when the site was built with a key; the free drawing (lineMap.ts) when not, or when Google fails. */
+async function loadMapsApi(): Promise<GoogleMapsApi> {
+  if (googleMapsConfig.apiKey) {
+    try {
+      return await loadGoogleMapsApi();
+    } catch (error) {
+      console.warn("Google Maps did not load, so the map is drawn without it.", error);
+    }
+  }
+  const { loadLineMap } = await import("./lineMap");
+  return loadLineMap();
 }
 
 function loadGoogleMapsApi(): Promise<GoogleMapsApi> {
@@ -346,11 +360,9 @@ function hasUsableCoordinates(station: Station): boolean {
 
 function QuietMapFallback({ loadState }: { loadState: LoadState }) {
   const hint =
-    loadState === "missing-key"
-      ? "The map needs a Google Maps key. Add VITE_GOOGLE_MAPS_API_KEY to .env.local and restart the dev server. Stations still play from the Stations list."
-      : loadState === "error"
-        ? "Google Maps did not load. Check that the Maps JavaScript API is enabled, billing is linked, and this site is on the key’s referrer list. Stations still play from the Stations list."
-        : null;
+    loadState === "error"
+      ? "The map did not load. Reload the page to try again. Stations still play from the Stations list."
+      : null;
 
   return <div className="map-fallback">{hint && <p role="status">{hint}</p>}</div>;
 }

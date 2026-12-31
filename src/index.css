@@ -280,6 +280,8 @@ kbd {
 .map-canvas {
   position: absolute;
   inset: 0;
+  /* Keeps the layers inside the map under the legend and the other screens. */
+  isolation: isolate;
 }
 
 /* Layout */
@@ -682,6 +684,27 @@ svg {
   grid-template-columns: 10px 1fr auto;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* A country or a city on the map drawn without Google (components/map/lineMap.ts). */
+.map-name {
+  position: absolute;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.map-name--country {
+  font-weight: var(--weight-bold);
+}
+
+/* While that map zooms, names and squares travel with the land: same time, same curve as Leaflet. */
+.leaflet-zoom-anim :is(.map-name, .rk-mark) {
+  transition:
+    left 0.25s cubic-bezier(0, 0, 0.25, 1),
+    top 0.25s cubic-bezier(0, 0, 0.25, 1);
 }
 
 /* A station on the map: a square on its place. Google sets its own font on the map, so say ours again. */
