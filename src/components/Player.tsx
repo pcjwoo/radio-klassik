@@ -28,6 +28,15 @@ import type { Station } from "../lib/types";
 /** A stream that gives no sound for this long is off air. */
 const STALL_MS = 15_000;
 
+/** The home screen icon, large. Without it an iPhone puts the tiny browser tab icon in a corner. */
+const LOCK_SCREEN_ART = [
+  {
+    src: `${import.meta.env.BASE_URL}icons/lock-screen-1024.png`,
+    sizes: "1024x1024",
+    type: "image/png",
+  },
+];
+
 export function Player() {
   const station = useCurrentStation();
   const status = useStore((s) => s.playbackStatus);
@@ -270,6 +279,7 @@ export function Player() {
           title: meta?.workTitle || station.name,
           artist: meta?.composer || country,
           album: station.name,
+          artwork: LOCK_SCREEN_ART,
         })
       : null;
     navigator.mediaSession.playbackState =
