@@ -231,11 +231,13 @@ kbd {
 
 #root {
   position: relative;
+  /* Set by fitToView.ts when the app is inside a page that is taller than the screen. */
+  top: var(--view-top, 0px);
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto auto;
   width: 100%;
   max-width: var(--app-max);
-  height: 100dvh;
+  height: var(--view-height, 100dvh);
   margin: 0 auto;
   overflow: hidden;
   background: var(--bg);
@@ -245,6 +247,11 @@ kbd {
   #root {
     border-inline: 1px solid var(--line);
   }
+}
+
+/* Inside another page, a finger on a part that does not scroll must not drag that page around. */
+[data-embedded] :is(.map-screen > .page-head, .dock-main, .legend, .tabbar) {
+  touch-action: none;
 }
 
 .stage {
@@ -901,7 +908,7 @@ svg {
 .dock-more {
   display: grid;
   gap: var(--space-4);
-  max-height: 46dvh;
+  max-height: calc(var(--view-height, 100dvh) * 0.46);
   padding: var(--space-3) var(--space-4) var(--space-4);
   border-top: 1px solid var(--line);
   overflow-y: auto;
